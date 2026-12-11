@@ -19,3 +19,8 @@ run: compile
 
 clean:
 	rm -rf $(BUILD)
+
+.PHONY: test
+test: compile
+	$(JAVAC) -encoding UTF-8 -cp $(BUILD) -d $(BUILD) testes/TesteLexico.java
+	$(JAVA) -cp $(BUILD) testes.TesteLexico
