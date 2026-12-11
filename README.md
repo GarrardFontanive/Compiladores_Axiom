@@ -286,7 +286,7 @@ simultâneo de todas as categorias de tokens.
 - [x] Reconhecimento básico de identificadores.
 - [x] Reconhecimento de números inteiros.
 - [x] Reconhecimento de números reais.
-- [ ] Validação de identificadores malformados.
+- [x] Validação de identificadores malformados.
 - [ ] Validação de números malformados.
 - [ ] Revisão dos operadores compostos.
 - [ ] Revisão dos delimitadores.
