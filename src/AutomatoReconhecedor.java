@@ -1,4 +1,3 @@
-
 package src;
 
 import java.util.*;
@@ -14,6 +13,7 @@ public class AutomatoReconhecedor {
     private String fonte;
     private int pos, linha, coluna;
     private List<Token> tokens;
+    private List<String> transicoes = List.of();
 
     private char atual() {
         return fonte.charAt(pos);
@@ -37,32 +37,57 @@ public class AutomatoReconhecedor {
         return c >= '0' && c <= '9';
     }
 
-    private void avancar() {
+    private String formatarChar(char c) {
+        return switch (c) {
+            case '\n' -> "\\n";
+            case '\t' -> "\\t";
+            case '\r' -> "\\r";
+            default -> String.valueOf(c);
+        };
+    }
 
+    private void avancar() {
         if (atual() == '\n') {
             linha++;
             coluna = 1;
         } else {
             coluna++;
         }
-
         pos++;
     }
 
     private void emitir(TipoToken tipo, int inicio,
-                        int l, int c, String erro) {
-
+                        int l, int c, String erro,
+                        StringBuilder tr) {
+        String lexema = fonte.substring(inicio, pos);
         tokens.add(new Token(
                 tipo,
-                fonte.substring(inicio, pos),
+                lexema,
                 l,
                 c,
                 erro
         ));
+        if (tipo == TipoToken.ERRO) {
+            tr.append(" ==> [REJEITA: ERRO \"")
+                    .append(lexema)
+                    .append("\" (")
+                    .append(erro)
+                    .append(")]");
+        } else {
+            tr.append(" ==> [ACEITA: ")
+                    .append(tipo)
+                    .append(" \"")
+                    .append(lexema)
+                    .append("\"]");
+        }
+        transicoes.add(tr.toString());
+    }
+
+    public List<String> getTransicoes() {
+        return Collections.unmodifiableList(transicoes);
     }
 
     public List<Token> analisar(String texto) {
-
         fonte = texto.replace("\r\n", "\n")
                 .replace('\r', '\n');
 
@@ -71,12 +96,11 @@ public class AutomatoReconhecedor {
         coluna = 1;
 
         tokens = new ArrayList<>();
+        transicoes = new ArrayList<>();
 
         while (!fim()) {
-
             char ch = atual();
 
-            // Espacos em branco
             if (Character.isWhitespace(ch)) {
                 avancar();
                 continue;
@@ -86,21 +110,23 @@ public class AutomatoReconhecedor {
             int l = linha;
             int c = coluna;
 
+            StringBuilder tr = new StringBuilder();
+            tr.append(String.format("%3d:%-3d | q0", l, c));
+
             TipoToken tipo;
             String erro = "";
 
-            // Comentario de uma linha
             if (comeca("//")) {
-
+                tr.append(" --'/'--> q_barra --'/'--> q_com_linha");
                 while (!fim() && atual() != '\n') {
                     avancar();
                 }
-
+                tr.append(" ==> [IGNORADO: COMENTARIO_LINHA]");
+                transicoes.add(tr.toString());
                 continue;
 
-                // Comentario de bloco
             } else if (comeca("/*")) {
-
+                tr.append(" --'/'--> q_barra --'*'--> q_com_bloco");
                 avancar();
                 avancar();
 
@@ -112,21 +138,22 @@ public class AutomatoReconhecedor {
                     emitir(
                             TipoToken.ERRO,
                             inicio, l, c,
-                            "Comentario nao fechado"
+                            "Comentario nao fechado",
+                            tr
                     );
                 } else {
                     avancar();
                     avancar();
+                    tr.append(" --'*/'--> q_fim ==> [IGNORADO: COMENTARIO_BLOCO]");
+                    transicoes.add(tr.toString());
                 }
 
                 continue;
 
-                // Identificadores e palavras reservadas
             } else if (letra(ch)) {
-
                 while (!fim() &&
                         (letra(atual()) || digito(atual()))) {
-
+                    tr.append(" --'").append(formatarChar(atual())).append("'--> q_id");
                     avancar();
                 }
 
@@ -134,19 +161,14 @@ public class AutomatoReconhecedor {
 
                 if (RESERVADAS.contains(palavra)) {
                     tipo = TipoToken.PALAVRA_RESERVADA;
-
                 } else if (palavra.equals("true")
                         || palavra.equals("false")) {
-
                     tipo = TipoToken.BOOLEANO;
-
                 } else {
                     tipo = TipoToken.IDENTIFICADOR;
                 }
 
-                // Numeros e identificadores malformados
             } else if (digito(ch) || ch == '.') {
-
                 int pontos = 0;
                 boolean temLetra = false;
 
@@ -154,62 +176,57 @@ public class AutomatoReconhecedor {
                         (digito(atual())
                                 || letra(atual())
                                 || atual() == '.')) {
-
-                    if (atual() == '.') {
+                    char atualChar = atual();
+                    if (atualChar == '.') {
                         pontos++;
                     }
-
-                    if (letra(atual())) {
+                    if (letra(atualChar)) {
                         temLetra = true;
                     }
-
+                    String estado = temLetra || pontos > 1 || ch == '.'
+                            ? "q_erro"
+                            : (pontos == 1 ? "q_real" : "q_num");
+                    tr.append(" --'").append(formatarChar(atualChar)).append("'--> ").append(estado);
                     avancar();
                 }
 
                 if (pontos == 0 && temLetra) {
-
                     tipo = TipoToken.ERRO;
                     erro = "Identificador malformado";
-
                 } else if (temLetra
                         || pontos > 1
                         || ch == '.'
                         || fonte.charAt(pos - 1) == '.') {
-
                     tipo = TipoToken.ERRO;
                     erro = "Numero malformado";
-
                 } else {
-
                     tipo = pontos == 0
                             ? TipoToken.NUMERO_INTEIRO
                             : TipoToken.NUMERO_REAL;
                 }
 
-                // Literais String
             } else if (ch == '"') {
-
+                tr.append(" --'\"'--> q_str");
                 avancar();
 
                 boolean fechado = false;
 
                 while (!fim() && atual() != '\n') {
-
                     if (atual() == '"') {
-
+                        tr.append(" --'\"'--> q_str_fim");
                         avancar();
                         fechado = true;
                         break;
                     }
 
-                    // Permite caracteres escapados
                     if (atual() == '\\') {
-
+                        tr.append(" --'\\'--> q_escape");
                         avancar();
 
                         if (fim() || atual() == '\n') {
                             break;
                         }
+                        tr.append(" --'").append(formatarChar(atual())).append("'--> q_str");
                     }
 
                     avancar();
@@ -223,47 +240,40 @@ public class AutomatoReconhecedor {
                     erro = "Literal nao fechado";
                 }
 
-                // Operadores relacionais compostos
             } else if (comeca("==")
                     || comeca("!=")
+                    || comeca("<>")
                     || comeca("<=")
                     || comeca(">=")) {
-
-                tipo = comeca("!=")
+                tipo = (comeca("!=") || comeca("<>"))
                         ? TipoToken.OPERADOR_DIFERENTE
                         : TipoToken.OPERADOR_RELACIONAL;
 
+                tr.append(" --'").append(atual()).append("'--> q_rel");
                 avancar();
+                tr.append(" --'").append(atual()).append("'--> q_rel_comp");
                 avancar();
 
-                // Operadores logicos
             } else if (comeca("&&") || comeca("||")) {
-
                 tipo = TipoToken.OPERADOR_LOGICO;
 
+                tr.append(" --'").append(atual()).append("'--> q_log");
                 avancar();
+                tr.append(" --'").append(atual()).append("'--> q_log_comp");
                 avancar();
 
-                // Operadores simples e delimitadores
             } else {
-
                 tipo = switch (ch) {
-
-                    case '+', '-', '*', '/' ->
+                    case '+', '-', '*', '/', '%' ->
                             TipoToken.OPERADOR_MATEMATICO;
-
                     case '=' ->
                             TipoToken.OPERADOR_ATRIBUICAO;
-
                     case '<', '>' ->
                             TipoToken.OPERADOR_RELACIONAL;
-
                     case '!' ->
                             TipoToken.OPERADOR_NEGACAO;
-
                     case '(', ')', '{', '}', '[', ']', ',', ';' ->
                             TipoToken.DELIMITADOR;
-
                     default ->
                             TipoToken.ERRO;
                 };
@@ -272,10 +282,13 @@ public class AutomatoReconhecedor {
                     erro = "Caractere invalido";
                 }
 
+                tr.append(" --'").append(formatarChar(ch)).append("'--> ")
+                        .append(tipo == TipoToken.ERRO ? "q_erro" : "q_simbolo");
+
                 avancar();
             }
 
-            emitir(tipo, inicio, l, c, erro);
+            emitir(tipo, inicio, l, c, erro, tr);
         }
 
         tokens.add(new Token(
@@ -284,6 +297,7 @@ public class AutomatoReconhecedor {
                 linha,
                 coluna
         ));
+        transicoes.add(String.format("%3d:%-3d | q0 --[EOF]--> q_eof ==> [FIM_ARQUIVO]", linha, coluna));
 
         return tokens;
     }

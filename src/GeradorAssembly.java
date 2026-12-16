@@ -1,869 +1,716 @@
-
 package src;
 
-import java.util.*;
 import java.nio.charset.StandardCharsets;
+import java.util.*;
+import src.AnalisadorSemantico.ProgramaValidado;
+import src.TabelaSimbolos.Simbolo;
+import src.ast.Comando;
+import src.ast.Expressao;
 
 public class GeradorAssembly {
 
-    private record Variavel(
-            String rotulo,
-            boolean constante
-    ) {}
-
-    private final Deque<Map<String, Variavel>> escopos =
-            new ArrayDeque<>();
-
     private final StringBuilder dados = new StringBuilder();
-    private final StringBuilder texto = new StringBuilder();
-    private final StringBuilder variaveis = new StringBuilder();
+    private final StringBuilder bss = new StringBuilder();
+    private final StringBuilder codigo = new StringBuilder();
 
-    private List<Token> tokens;
-    private int pos, contador;
+    private Map<Expressao, Tipo> tiposExpressoes;
+    private Map<Token, Simbolo> simbolosComandos;
+    private int contador;
+    private int pilha;
+    private int profundidadeBloco;
 
-    private final List<String> diagnosticos =
-            new ArrayList<>();
-
-    // ==========================================
-    // GERACAO DO ASSEMBLY
-    // ==========================================
-
+    // Fachada de compatibilidade para chamadas diretas com lista de tokens
     public String gerar(List<Token> entrada) {
-
+        List<String> erros = new ArrayList<>();
         for (Token t : entrada) {
-
             if (t.tipo == TipoToken.ERRO) {
-
                 throw new IllegalArgumentException(
-                        "Erro lexico em "
-                                + t.linha + ":" + t.coluna
-                                + " - " + t.mensagem
+                        Diagnostico.deToken(Diagnostico.Categoria.LEXICO, t, "Erro lexico: " + t.mensagem).toString()
                 );
             }
         }
 
-        tokens = entrada;
-
-        pos = 0;
-        contador = 0;
-        diagnosticos.clear();
-
-        dados.setLength(0);
-        texto.setLength(0);
-        variaveis.setLength(0);
-
-        escopos.clear();
-        escopos.push(new HashMap<>());
-
-        while (atual().tipo != TipoToken.FIM_ARQUIVO) {
-            comandoSeguro(false);
+        AnalisadorSintatico.ResultadoSintatico sintatico = new AnalisadorSintatico().analisar(entrada);
+        for (Diagnostico d : sintatico.erros()) {
+            erros.add(d.toString());
         }
 
-        if (!diagnosticos.isEmpty()) {
-
-            throw new IllegalArgumentException(
-                    String.join("\n", diagnosticos)
-            );
+        AnalisadorSemantico.ResultadoSemantico semantico = new AnalisadorSemantico().analisar(sintatico.programa());
+        for (Diagnostico d : semantico.erros()) {
+            erros.add(d.toString());
         }
 
-        return ".intel_syntax noprefix\n"
-                + ".section .rodata\n"
-                + "fmt_int: .asciz \"%d\"\n"
-                + "fmt_str: .asciz \"%s\"\n"
-                + dados
-                + ".bss\n"
-                + variaveis
-                + ".text\n"
-                + ".globl main\n"
-                + ".extern printf\n"
-                + ".extern scanf\n"
-                + ".extern putchar\n"
-                + "main:\n"
-                + "    push rbp\n"
-                + "    mov rbp, rsp\n"
-                + texto
-                + "    xor eax, eax\n"
-                + "    leave\n"
-                + "    ret\n"
-                + ".section .note.GNU-stack,\"\",@progbits\n";
-    }
-
-    // ==========================================
-    // METODOS AUXILIARES
-    // ==========================================
-
-    private Token atual() {
-        return tokens.get(pos);
-    }
-
-    private boolean eh(String s) {
-
-        Token t = atual();
-
-        return t.tipo != TipoToken.LITERAL
-                && t.tipo != TipoToken.FIM_ARQUIVO
-                && t.valor.equals(s);
-    }
-
-    private boolean aceitar(String s) {
-
-        if (!eh(s)) {
-            return false;
+        if (!erros.isEmpty()) {
+            throw new IllegalArgumentException(String.join("\n", erros));
         }
 
-        pos++;
-        return true;
+        return gerar(semantico.validado());
     }
 
-    private void exigir(String s) {
+    public String gerar(ProgramaValidado validado) {
+        this.tiposExpressoes = validado.tiposExpressoes();
+        this.simbolosComandos = validado.simbolosComandos();
+        this.contador = 0;
+        this.pilha = 0;
+        this.profundidadeBloco = 0;
+        this.dados.setLength(0);
+        this.bss.setLength(0);
+        this.codigo.setLength(0);
 
-        if (!aceitar(s)) {
-
-            throw erro(
-                    "Erro sintatico: esperado '" + s + "'"
-            );
+        for (Comando cmd : validado.programa().comandos()) {
+            gerarComando(cmd);
         }
+
+        return """
+                .intel_syntax noprefix
+                .section .rodata
+                fmt_int: .asciz "%d"
+                fmt_double: .asciz "%.15g"
+                scan_double: .asciz "%lf"
+                fmt_str: .asciz "%s"
+                scan_str: .asciz "%255s"
+                verdadeiro: .asciz "true"
+                falso: .asciz "false"
+                vazio: .byte 0
+                """ + dados + ".bss\n" + bss + """
+                .text
+                .globl main
+                main:
+                    push rbp
+                    mov rbp, rsp
+                """ + codigo + """
+                    xor eax, eax
+                    leave
+                    ret
+                .Lfalha_execucao:
+                    mov eax, 1
+                    leave
+                    ret
+                .section .note.GNU-stack,"",@progbits
+                """;
     }
 
-    private IllegalArgumentException erro(String msg) {
-        return erro(atual(), msg);
-    }
-
-    private IllegalArgumentException erro(Token t, String msg) {
-
-        return new IllegalArgumentException(
-                t.linha + ":" + t.coluna
-                        + " - " + msg
-                        + " (" + t.valor + ")"
-        );
-    }
-
-    private void emitir(String s) {
-
-        texto.append("    ")
-                .append(s)
-                .append('\n');
+    private void emit(String s) {
+        codigo.append("    ").append(s).append('\n');
     }
 
     private String novo(String prefixo) {
         return prefixo + (++contador);
     }
 
-    private void marcar(String s) {
-        texto.append(s).append(":\n");
+    private void marca(String rotulo) {
+        codigo.append(rotulo).append(":\n");
     }
 
-    private Token nome() {
+    private void push() {
+        emit("push rax");
+        pilha++;
+    }
 
-        if (atual().tipo != TipoToken.IDENTIFICADOR) {
+    private void pop() {
+        emit("pop r10");
+        pilha--;
+    }
 
-            throw erro(
-                    "Erro sintatico: esperado identificador"
-            );
+    private void call(String funcao) {
+        if (pilha % 2 != 0) emit("sub rsp, 8");
+        emit("call " + funcao + "@PLT");
+        if (pilha % 2 != 0) emit("add rsp, 8");
+    }
+
+    private Tipo tipoDe(Expressao expr) {
+        return tiposExpressoes.get(expr);
+    }
+
+    private Simbolo simboloDe(Token nomeToken) {
+        return simbolosComandos.get(nomeToken);
+    }
+
+    private String mem(Simbolo s) {
+        return "[rip + " + s.rotuloAssembly + "]";
+    }
+
+    private void converterSeNecessario(Tipo destino, Tipo origem) {
+        if (destino == Tipo.DOUBLE && origem == Tipo.INT) {
+            emit("cvtsi2sd xmm0, eax");
+            emit("movq rax, xmm0");
         }
-
-        return tokens.get(pos++);
     }
 
-    private Variavel buscar(Token identificador) {
+    private void gravarEscalar(Simbolo s) {
+        emit("mov " + (s.tipo.ehLargo() ? "QWORD PTR " + mem(s) + ", rax" : "DWORD PTR " + mem(s) + ", eax"));
+    }
 
-        String n = identificador.valor;
+    private void carregarEscalar(Simbolo s) {
+        emit("mov " + (s.tipo.ehLargo() ? "rax, QWORD PTR " : "eax, DWORD PTR ") + mem(s));
+    }
 
-        for (var escopo : escopos) {
+    private void verificarIndiceVetor(Simbolo s, String reg32) {
+        emit("cmp " + reg32 + ", 0");
+        emit("jl .Lfalha_execucao");
+        emit("cmp " + reg32 + ", " + s.linhas);
+        emit("jge .Lfalha_execucao");
+        emit("movsxd rcx, " + reg32);
+        emit("lea rdx, [rip + " + s.rotuloAssembly + "]");
+    }
 
-            if (escopo.containsKey(n)) {
-                return escopo.get(n);
+    private void calcularEnderecoMatriz(Simbolo s, String regCol32, String regCol64) {
+        emit("cmp r10d, 0");
+        emit("jl .Lfalha_execucao");
+        emit("cmp r10d, " + s.linhas);
+        emit("jge .Lfalha_execucao");
+        emit("cmp " + regCol32 + ", 0");
+        emit("jl .Lfalha_execucao");
+        emit("cmp " + regCol32 + ", " + s.colunas);
+        emit("jge .Lfalha_execucao");
+        emit("movsxd rcx, r10d");
+        emit("imul rcx, rcx, " + s.colunas);
+        emit("movsxd " + regCol64 + ", " + regCol32);
+        emit("add rcx, " + regCol64);
+        emit("lea rdx, [rip + " + s.rotuloAssembly + "]");
+    }
+
+    private void gravarElementoVetor(Simbolo s) {
+        verificarIndiceVetor(s, "r10d");
+        emit((s.tipo.ehLargo() ? "mov QWORD PTR [rdx + rcx*8], rax" : "mov DWORD PTR [rdx + rcx*4], eax"));
+    }
+
+    private void carregarElementoVetor(Simbolo s) {
+        verificarIndiceVetor(s, "eax");
+        emit((s.tipo.ehLargo() ? "mov rax, QWORD PTR [rdx + rcx*8]" : "mov eax, DWORD PTR [rdx + rcx*4]"));
+    }
+
+    private void gravarElementoMatriz(Simbolo s) {
+        calcularEnderecoMatriz(s, "r11d", "r11");
+        emit((s.tipo.ehLargo() ? "mov QWORD PTR [rdx + rcx*8], rax" : "mov DWORD PTR [rdx + rcx*4], eax"));
+    }
+
+    private void carregarElementoMatriz(Simbolo s) {
+        calcularEnderecoMatriz(s, "eax", "rax");
+        emit((s.tipo.ehLargo() ? "mov rax, QWORD PTR [rdx + rcx*8]" : "mov eax, DWORD PTR [rdx + rcx*4]"));
+    }
+
+    private void alocarBss(Simbolo s) {
+        int bytes = s.tipo.tamanhoBytes();
+        long totalBytes = (long) s.totalElementos() * bytes;
+        bss.append(".balign ").append(bytes).append('\n')
+                .append(s.rotuloAssembly).append(": .zero ").append(totalBytes).append('\n');
+    }
+
+    private void inicializarColecaoVazia(Simbolo s) {
+        int total = s.totalElementos();
+        if (s.tipo == Tipo.STRING) {
+            String lInit = novo(".Linit_vec_");
+            emit("xor ecx, ecx");
+            emit("lea rax, [rip + vazio]");
+            emit("lea rdx, [rip + " + s.rotuloAssembly + "]");
+            marca(lInit);
+            emit("mov QWORD PTR [rdx + rcx*8], rax");
+            emit("inc rcx");
+            emit("cmp rcx, " + total);
+            emit("jl " + lInit);
+        } else if (profundidadeBloco > 0) {
+            String lInit = novo(".Linit_vec_");
+            emit("xor ecx, ecx");
+            emit("lea rdx, [rip + " + s.rotuloAssembly + "]");
+            marca(lInit);
+            emit((s.tipo.ehLargo() ? "mov QWORD PTR [rdx + rcx*8], 0" : "mov DWORD PTR [rdx + rcx*4], 0"));
+            emit("inc rcx");
+            emit("cmp rcx, " + total);
+            emit("jl " + lInit);
+        }
+    }
+
+    private void emitirElementoLiteral(Simbolo s, int indiceLinear) {
+        long deslocamento = (long) indiceLinear * s.tipo.tamanhoBytes();
+        if (s.tipo.ehLargo()) {
+            emit("mov QWORD PTR [rip + " + s.rotuloAssembly + " + " + deslocamento + "], rax");
+        } else {
+            emit("mov DWORD PTR [rip + " + s.rotuloAssembly + " + " + deslocamento + "], eax");
+        }
+    }
+
+    private void gerarComando(Comando cmd) {
+        switch (cmd) {
+            case Comando.DeclaracaoEscalar d -> {
+                Simbolo s = simboloDe(d.nome());
+                alocarBss(s);
+                if (d.inicializador() != null) {
+                    Tipo tInit = gerarExpressao(d.inicializador());
+                    converterSeNecessario(s.tipo, tInit);
+                } else {
+                    if (s.tipo == Tipo.STRING) emit("lea rax, [rip + vazio]");
+                    else emit("xor eax, eax");
+                }
+                gravarEscalar(s);
             }
-        }
-
-        throw erro(
-                identificador,
-                "Erro semantico: variavel nao declarada: " + n
-        );
-    }
-
-    private void gravar(Variavel v) {
-
-        emitir(
-                "mov DWORD PTR [rip + "
-                        + v.rotulo + "], eax"
-        );
-    }
-
-    // ==========================================
-    // RECONHECIMENTO DOS COMANDOS
-    // ==========================================
-
-
-    // ==========================================
-    // RECUPERACAO DE ERROS
-    // ==========================================
-
-    private void comandoSeguro(boolean emBloco) {
-
-        int inicio = pos;
-        int profundidade = escopos.size();
-
-        try {
-
-            comando();
-
-        } catch (IllegalArgumentException e) {
-
-            diagnosticos.add(e.getMessage());
-
-            while (escopos.size() > profundidade) {
-                escopos.pop();
-            }
-
-            sincronizar(inicio, emBloco);
-        }
-    }
-
-    private boolean inicioDeComando(int i) {
-
-        Token t = tokens.get(i);
-
-        if (t.tipo == TipoToken.PALAVRA_RESERVADA) {
-
-            return Set.of(
-                    "int", "double", "String", "boolean",
-                    "const", "print", "input",
-                    "if", "while", "for", "do"
-            ).contains(t.valor);
-        }
-
-        return t.tipo == TipoToken.IDENTIFICADOR
-                && i + 1 < tokens.size()
-                && tokens.get(i + 1).valor.equals("=");
-    }
-
-    private void sincronizar(int inicio, boolean emBloco) {
-
-        String primeiro = tokens.get(inicio).valor;
-
-        boolean estrutura = Set.of(
-                "if", "while", "for", "do", "{"
-        ).contains(primeiro);
-
-        // Recupera instrucoes apos um ponto e virgula ausente.
-        if (!estrutura
-                && pos > inicio
-                && atual().linha > tokens.get(inicio).linha
-                && inicioDeComando(pos)) {
-
-            return;
-        }
-
-        int chaves = 0;
-        int parenteses = 0;
-
-        for (int i = inicio; i < tokens.size(); i++) {
-
-            Token t = tokens.get(i);
-
-            if (t.tipo == TipoToken.FIM_ARQUIVO) {
-
-                pos = i;
-                return;
-            }
-
-            if (t.tipo != TipoToken.DELIMITADOR) {
-                continue;
-            }
-
-            switch (t.valor) {
-
-                case "(" -> parenteses++;
-
-                case ")" -> parenteses--;
-
-                case "{" -> chaves++;
-
-                case "}" -> {
-
-                    if (chaves == 0) {
-
-                        pos = Math.max(
-                                pos,
-                                emBloco ? i : i + 1
-                        );
-
-                        return;
+            case Comando.DeclaracaoVetor d -> {
+                Simbolo s = simboloDe(d.nome());
+                alocarBss(s);
+                if (d.inicializadores() != null) {
+                    for (int i = 0; i < d.inicializadores().size(); i++) {
+                        Expressao elem = d.inicializadores().get(i);
+                        Tipo tElem = gerarExpressao(elem);
+                        converterSeNecessario(s.tipo, tElem);
+                        emitirElementoLiteral(s, i);
                     }
-
-                    chaves--;
-
-                    if (chaves == 0) {
-
-                        // Preserva a associacao IF / ELSE.
-                        if (i + 1 < tokens.size()
-                                && tokens.get(i + 1)
-                                         .valor.equals("else")) {
-
-                            continue;
+                } else {
+                    inicializarColecaoVazia(s);
+                }
+            }
+            case Comando.DeclaracaoMatriz d -> {
+                Simbolo s = simboloDe(d.nome());
+                alocarBss(s);
+                if (d.inicializadores() != null) {
+                    for (int r = 0; r < d.inicializadores().size(); r++) {
+                        List<Expressao> linha = d.inicializadores().get(r);
+                        for (int c = 0; c < linha.size(); c++) {
+                            Expressao elem = linha.get(c);
+                            Tipo tElem = gerarExpressao(elem);
+                            converterSeNecessario(s.tipo, tElem);
+                            emitirElementoLiteral(s, r * s.colunas + c);
                         }
-
-                        pos = Math.max(pos, i + 1);
-                        return;
                     }
-                }
-
-                case ";" -> {
-
-                    if (chaves == 0
-                            && (!estrutura || parenteses <= 0)) {
-
-                        pos = Math.max(pos, i + 1);
-                        return;
-                    }
+                } else {
+                    inicializarColecaoVazia(s);
                 }
             }
-        }
-
-        pos = tokens.size() - 1;
-    }
-
-    private void comando() {
-
-        // Verificacao de tipos ainda nao suportados
-
-        Token tipoDeclarado = atual();
-
-        if (eh("const") && pos + 1 < tokens.size()) {
-            tipoDeclarado = tokens.get(pos + 1);
-        }
-
-        if (tipoDeclarado.tipo == TipoToken.PALAVRA_RESERVADA
-                && Set.of("double", "String", "boolean")
-                .contains(tipoDeclarado.valor)) {
-
-            throw erro(
-                    tipoDeclarado,
-                    "Tipo '" + tipoDeclarado.valor
-                            + "' reconhecido pela linguagem, "
-                            + "mas ainda nao implementado "
-                            + "no gerador Assembly. "
-                            + "Tipo atualmente suportado: int"
-            );
-        }
-
-        // ======================================
-        // DECLARACAO DE VARIAVEIS E CONSTANTES
-        // ======================================
-
-        if (eh("const") || eh("int")) {
-
-            boolean constante = aceitar("const");
-
-            exigir("int");
-
-            if (eh("[")) {
-
-                throw erro(
-                        "Vetores e matrizes ainda nao "
-                                + "suportados pelo gerador Assembly"
-                );
+            case Comando.AtribuicaoEscalar a -> {
+                Simbolo s = simboloDe(a.nome());
+                Tipo tVal = gerarExpressao(a.valor());
+                converterSeNecessario(s.tipo, tVal);
+                gravarEscalar(s);
             }
-
-            Token identificador = nome();
-
-            String n = identificador.valor;
-
-            var mapa = escopos.peek();
-
-            if (mapa.containsKey(n)) {
-
-                throw erro(
-                        identificador,
-                        "Erro semantico: declaracao duplicada: " + n
-                );
+            case Comando.AtribuicaoVetor a -> {
+                Simbolo s = simboloDe(a.nome());
+                gerarExpressao(a.indice());
+                push();
+                Tipo tVal = gerarExpressao(a.valor());
+                converterSeNecessario(s.tipo, tVal);
+                pop();
+                gravarElementoVetor(s);
             }
-
-            Variavel v = new Variavel(
-                    novo("var_"),
-                    constante
-            );
-
-            variaveis.append(".balign 4\n")
-                    .append(v.rotulo)
-                    .append(": .zero 4\n");
-
-            if (aceitar("=")) {
-
-                expressao();
-
-            } else {
-
-                if (constante) {
-
-                    throw erro(
-                            identificador,
-                            "Erro semantico: constante "
-                                    + "precisa de valor inicial"
-                    );
+            case Comando.AtribuicaoMatriz a -> {
+                Simbolo s = simboloDe(a.nome());
+                gerarExpressao(a.linha());
+                push();
+                gerarExpressao(a.coluna());
+                push();
+                Tipo tVal = gerarExpressao(a.valor());
+                converterSeNecessario(s.tipo, tVal);
+                emit("pop r11");
+                pilha--;
+                pop();
+                gravarElementoMatriz(s);
+            }
+            case Comando.Print p -> {
+                for (Expressao arg : p.argumentos()) {
+                    Tipo t = gerarExpressao(arg);
+                    imprimir(t);
                 }
-
-                emitir("xor eax, eax");
+                emit("mov edi, 10");
+                call("putchar");
             }
-
-            exigir(";");
-
-            gravar(v);
-
-            mapa.put(n, v);
-
-            // ======================================
-            // COMANDO PRINT
-            // ======================================
-
-        } else if (aceitar("print")) {
-
-            exigir("(");
-
-            if (!eh(")")) {
-
-                do {
-
-                    if (atual().tipo == TipoToken.LITERAL) {
-
-                        imprimirTexto(
-                                tokens.get(pos++).valor
-                        );
-
-                    } else {
-
-                        expressao();
-
-                        emitir("mov esi, eax");
-                        emitir("lea rdi, [rip + fmt_int]");
-                        emitir("xor eax, eax");
-                        emitir("call printf@PLT");
+            case Comando.InputEscalar inp -> entradaEscalar(simboloDe(inp.nome()));
+            case Comando.InputVetor inp -> {
+                Simbolo s = simboloDe(inp.nome());
+                gerarExpressao(inp.indice());
+                verificarIndiceVetor(s, "eax");
+                emit("mov rax, rcx");
+                entradaElementoIndiceValidado(s);
+            }
+            case Comando.InputMatriz inp -> {
+                Simbolo s = simboloDe(inp.nome());
+                gerarExpressao(inp.linha());
+                push();
+                gerarExpressao(inp.coluna());
+                pop();
+                calcularEnderecoMatriz(s, "eax", "rax");
+                emit("mov rax, rcx");
+                entradaElementoIndiceValidado(s);
+            }
+            case Comando.If i -> {
+                String lElse = novo(".Lelse_");
+                String lFim = novo(".Lfim_");
+                gerarExpressao(i.condicao());
+                emit("test eax, eax");
+                emit("jz " + lElse);
+                gerarBloco(i.entao());
+                emit("jmp " + lFim);
+                marca(lElse);
+                if (i.senao() != null) {
+                    gerarBloco(i.senao());
+                }
+                marca(lFim);
+            }
+            case Comando.While w -> {
+                String lInicio = novo(".Lwhile_");
+                String lFim = novo(".Lfim_");
+                marca(lInicio);
+                gerarExpressao(w.condicao());
+                emit("test eax, eax");
+                emit("jz " + lFim);
+                gerarBloco(w.corpo());
+                emit("jmp " + lInicio);
+                marca(lFim);
+            }
+            case Comando.DoWhile d -> {
+                String lInicio = novo(".Ldo_");
+                marca(lInicio);
+                gerarBloco(d.corpo());
+                gerarExpressao(d.condicao());
+                emit("test eax, eax");
+                emit("jnz " + lInicio);
+            }
+            case Comando.For f -> {
+                String lCond = novo(".Lfor_cond_");
+                String lPasso = novo(".Lfor_passo_");
+                String lCorpo = novo(".Lfor_corpo_");
+                String lFim = novo(".Lfor_fim_");
+                profundidadeBloco++;
+                try {
+                    if (f.inicializacao() != null) {
+                        gerarComando(f.inicializacao());
                     }
-
-                } while (aceitar(","));
+                    marca(lCond);
+                    if (f.condicao() != null) {
+                        gerarExpressao(f.condicao());
+                        emit("test eax, eax");
+                        emit("jz " + lFim);
+                    }
+                    emit("jmp " + lCorpo);
+                    marca(lPasso);
+                    if (f.passo() != null) {
+                        gerarComando(f.passo());
+                    }
+                    emit("jmp " + lCond);
+                    marca(lCorpo);
+                    gerarBloco(f.corpo());
+                    emit("jmp " + lPasso);
+                    marca(lFim);
+                } finally {
+                    profundidadeBloco--;
+                }
             }
-
-            exigir(")");
-            exigir(";");
-
-            emitir("mov edi, 10");
-            emitir("call putchar@PLT");
-
-            // ======================================
-            // COMANDO INPUT
-            // ======================================
-
-        } else if (aceitar("input")) {
-
-            exigir("(");
-
-            Token identificador = nome();
-
-            Variavel v = buscar(identificador);
-
-            exigir(")");
-            exigir(";");
-
-            if (v.constante) {
-
-                throw erro(
-                        identificador,
-                        "Erro semantico: nao e permitido "
-                                + "alterar uma constante com input"
-                );
-            }
-
-            emitir(
-                    "lea rsi, [rip + "
-                            + v.rotulo + "]"
-            );
-
-            emitir("lea rdi, [rip + fmt_int]");
-            emitir("xor eax, eax");
-            emitir("call scanf@PLT");
-
-            // ======================================
-            // ESTRUTURA IF / ELSE
-            // ======================================
-
-        } else if (aceitar("if")) {
-
-            String senao = novo(".Lelse_");
-            String fim = novo(".Lfim_");
-
-            exigir("(");
-
-            condicao();
-
-            exigir(")");
-
-            emitir("test eax, eax");
-            emitir("jz " + senao);
-
-            bloco();
-
-            emitir("jmp " + fim);
-
-            marcar(senao);
-
-            if (aceitar("else")) {
-                bloco();
-            }
-
-            marcar(fim);
-
-            // ======================================
-            // ESTRUTURA WHILE
-            // ======================================
-
-        } else if (aceitar("while")) {
-
-            String inicio = novo(".Lwhile_");
-            String fim = novo(".Lfim_");
-
-            marcar(inicio);
-
-            exigir("(");
-
-            condicao();
-
-            exigir(")");
-
-            emitir("test eax, eax");
-            emitir("jz " + fim);
-
-            bloco();
-
-            emitir("jmp " + inicio);
-
-            marcar(fim);
-
-            // ======================================
-            // BLOCOS INDEPENDENTES
-            // ======================================
-
-        } else if (eh("{")) {
-
-            bloco();
-
-            // ======================================
-            // ATRIBUICAO DE VARIAVEIS
-            // ======================================
-
-        } else if (atual().tipo == TipoToken.IDENTIFICADOR) {
-
-            Token identificador = nome();
-
-            Variavel v = buscar(identificador);
-
-            if (v.constante) {
-
-                throw erro(
-                        identificador,
-                        "Erro semantico: nao e permitido "
-                                + "alterar uma constante"
-                );
-            }
-
-            exigir("=");
-
-            expressao();
-
-            exigir(";");
-
-            gravar(v);
-
-            // ======================================
-            // INSTRUCOES AINDA NAO SUPORTADAS
-            // ======================================
-
-        } else if (eh("for") || eh("do")) {
-
-            throw erro(
-                    "Estrutura '" + atual().valor
-                            + "' ainda nao suportada "
-                            + "pelo gerador Assembly"
-            );
-
-        } else {
-
-            throw erro(
-                    "Erro sintatico: instrucao invalida "
-                            + "ou nao reconhecida"
-            );
+            case Comando.Bloco b -> gerarBloco(b);
         }
     }
 
-    // ==========================================
-    // CONTROLE DOS ESCOPOS
-    // ==========================================
-
-    private void bloco() {
-
-        exigir("{");
-
-        escopos.push(new HashMap<>());
-
-        while (!eh("}")) {
-
-            if (atual().tipo == TipoToken.FIM_ARQUIVO) {
-
-                throw erro(
-                        "Erro sintatico: bloco nao fechado. "
-                                + "Esperado '}'"
-                );
+    private void gerarBloco(Comando.Bloco b) {
+        profundidadeBloco++;
+        try {
+            for (Comando c : b.comandos()) {
+                gerarComando(c);
             }
-
-            comandoSeguro(true);
+        } finally {
+            profundidadeBloco--;
         }
-
-        exigir("}");
-
-        escopos.pop();
     }
 
-    // ==========================================
-    // EXPRESSOES RELACIONAIS
-    // ==========================================
-
-    private void condicao() {
-
-        expressao();
-
-        String op = atual().valor;
-
-        String instrucao = switch (op) {
-
-            case "==" -> "sete";
-            case "!=" -> "setne";
-            case "<"  -> "setl";
-            case ">"  -> "setg";
-            case "<=" -> "setle";
-            case ">=" -> "setge";
-
-            default -> null;
+    private Tipo gerarExpressao(Expressao expr) {
+        return switch (expr) {
+            case Expressao.LiteralInteiro lit -> {
+                emit("mov eax, " + Integer.parseInt(lit.token().valor));
+                yield Tipo.INT;
+            }
+            case Expressao.LiteralReal lit -> {
+                double d = Double.parseDouble(lit.token().valor);
+                emit("movabs rax, 0x" + Long.toHexString(Double.doubleToRawLongBits(d)));
+                yield Tipo.DOUBLE;
+            }
+            case Expressao.LiteralString lit -> {
+                String rot = literal(lit.token());
+                emit("lea rax, [rip + " + rot + "]");
+                yield Tipo.STRING;
+            }
+            case Expressao.LiteralBooleano lit -> {
+                emit("mov eax, " + (lit.valor() ? 1 : 0));
+                yield Tipo.BOOLEAN;
+            }
+            case Expressao.Variavel v -> {
+                Simbolo s = simboloDe(v.token());
+                carregarEscalar(s);
+                yield s.tipo;
+            }
+            case Expressao.AcessoVetor av -> {
+                Simbolo s = simboloDe(av.token());
+                gerarExpressao(av.indice());
+                carregarElementoVetor(s);
+                yield s.tipo;
+            }
+            case Expressao.AcessoMatriz am -> {
+                Simbolo s = simboloDe(am.token());
+                gerarExpressao(am.linha());
+                push();
+                gerarExpressao(am.coluna());
+                pop();
+                carregarElementoMatriz(s);
+                yield s.tipo;
+            }
+            case Expressao.Unaria u -> {
+                Tipo opTipo = gerarExpressao(u.operando());
+                if (u.token().valor.equals("!")) {
+                    emit("xor eax, 1");
+                } else if (opTipo == Tipo.INT) {
+                    emit("neg eax");
+                } else {
+                    emit("movabs r10, 0x8000000000000000");
+                    emit("xor rax, r10");
+                }
+                yield opTipo;
+            }
+            case Expressao.Conversao c -> {
+                Tipo origem = gerarExpressao(c.argumento());
+                if (c.destino() == Tipo.INT && origem == Tipo.DOUBLE) {
+                    emit("movq xmm0, rax");
+                    emit("cvttsd2si eax, xmm0");
+                } else {
+                    converterSeNecessario(c.destino(), origem);
+                }
+                yield c.destino();
+            }
+            case Expressao.Binaria b -> gerarBinaria(b);
         };
-
-        if (instrucao != null) {
-
-            pos++;
-
-            emitir("push rax");
-
-            expressao();
-
-            emitir("mov ecx, eax");
-            emitir("pop rax");
-
-            emitir("cmp eax, ecx");
-
-            emitir(instrucao + " al");
-
-            emitir("movzx eax, al");
-        }
-
-        if (eh("&&") || eh("||")) {
-
-            throw erro(
-                    "Operador logico '" + atual().valor
-                            + "' ainda nao suportado "
-                            + "pelo gerador Assembly"
-            );
-        }
     }
 
-    // ==========================================
-    // EXPRESSOES: SOMA E SUBTRACAO
-    // ==========================================
-
-    private void expressao() {
-
-        termo();
-
-        while (eh("+") || eh("-")) {
-
-            String op = tokens.get(pos++).valor;
-
-            emitir("push rax");
-
-            termo();
-
-            emitir("mov ecx, eax");
-            emitir("pop rax");
-
-            emitir(
-                    (op.equals("+") ? "add" : "sub")
-                            + " eax, ecx"
-            );
+    private Tipo gerarBinaria(Expressao.Binaria b) {
+        String op = b.token().valor;
+        if (op.equals("&&") || op.equals("||")) {
+            gerarExpressao(b.esquerda());
+            String fim = novo(".Llogic_");
+            emit("test eax, eax");
+            emit((op.equals("&&") ? "jz " : "jnz ") + fim);
+            gerarExpressao(b.direita());
+            marca(fim);
+            return Tipo.BOOLEAN;
         }
+
+        Tipo a = tipoDe(b.esquerda());
+        Tipo c = tipoDe(b.direita());
+
+        gerarExpressao(b.esquerda());
+        push();
+        gerarExpressao(b.direita());
+        pop();
+
+        if (Set.of("==", "!=", "<>", "<", "<=", ">", ">=").contains(op)) {
+            comparar(a, c, op);
+            return Tipo.BOOLEAN;
+        }
+        return calcular(a, c, op);
     }
 
-    // ==========================================
-    // TERMOS: MULTIPLICACAO E DIVISAO
-    // ==========================================
+    private void carregarDoubles(Tipo a, Tipo b) {
+        emit(a == Tipo.DOUBLE ? "movq xmm0, r10" : "cvtsi2sd xmm0, r10d");
+        emit(b == Tipo.DOUBLE ? "movq xmm1, rax" : "cvtsi2sd xmm1, eax");
+    }
 
-    private void termo() {
+    private Tipo calcular(Tipo a, Tipo b, String op) {
+        if (op.equals("%")) {
+            emit("mov ecx, eax");
+            emit("mov eax, r10d");
+            emit("test ecx, ecx");
+            emit("jz .Lfalha_execucao");
+            emit("cdq");
+            emit("idiv ecx");
+            emit("mov eax, edx");
+            return Tipo.INT;
+        }
+        if (a == Tipo.DOUBLE || b == Tipo.DOUBLE) {
+            carregarDoubles(a, b);
+            switch (op) {
+                case "+" -> emit("addsd xmm0, xmm1");
+                case "-" -> emit("subsd xmm0, xmm1");
+                case "*" -> emit("mulsd xmm0, xmm1");
+                default -> {
+                    String divOk = novo(".Ldiv_ok_");
+                    emit("pxor xmm2, xmm2");
+                    emit("ucomisd xmm1, xmm2");
+                    emit("jp " + divOk);
+                    emit("je .Lfalha_execucao");
+                    marca(divOk);
+                    emit("divsd xmm0, xmm1");
+                }
+            }
+            emit("movq rax, xmm0");
+            return Tipo.DOUBLE;
+        }
+        emit("mov ecx, eax");
+        emit("mov eax, r10d");
+        switch (op) {
+            case "+" -> emit("add eax, ecx");
+            case "-" -> emit("sub eax, ecx");
+            case "*" -> emit("imul eax, ecx");
+            default -> {
+                emit("test ecx, ecx");
+                emit("jz .Lfalha_execucao");
+                emit("cdq");
+                emit("idiv ecx");
+            }
+        }
+        return Tipo.INT;
+    }
 
-        fator();
-
-        while (eh("*") || eh("/")) {
-
-            String op = tokens.get(pos++).valor;
-
-            emitir("push rax");
-
-            fator();
-
-            emitir("mov ecx, eax");
-            emitir("pop rax");
-
-            if (op.equals("*")) {
-
-                emitir("imul eax, ecx");
-
+    private void comparar(Tipo a, Tipo b, String op) {
+        boolean diferente = op.equals("!=") || op.equals("<>");
+        if (a.ehNumerico() && b.ehNumerico() && (a == Tipo.DOUBLE || b == Tipo.DOUBLE)) {
+            carregarDoubles(a, b);
+            emit("ucomisd xmm0, xmm1");
+            emit(switch (op) {
+                case "==" -> "sete al";
+                case "!=", "<>" -> "setne al";
+                case "<" -> "setb al";
+                case "<=" -> "setbe al";
+                case ">" -> "seta al";
+                default -> "setae al";
+            });
+            if (diferente) {
+                emit("setp dl");
+                emit("or al, dl");
             } else {
-
-                emitir("cdq");
-                emitir("idiv ecx");
+                emit("setnp dl");
+                emit("and al, dl");
             }
-        }
-    }
-
-    // ==========================================
-    // FATORES E VALIDACAO DE TIPOS
-    // ==========================================
-
-    private void fator() {
-
-        String tipoRecebido = switch (atual().tipo) {
-
-            case NUMERO_REAL -> "double";
-            case LITERAL -> "String";
-            case BOOLEANO -> "boolean";
-
-            default -> null;
-        };
-
-        if (tipoRecebido != null) {
-
-            throw erro(
-                    "Erro semantico: incompatibilidade de tipos. "
-                            + "Esperado int, recebido "
-                            + tipoRecebido
-            );
-        }
-
-        // Numero negativo
-
-        if (aceitar("-")) {
-
-            fator();
-
-            emitir("neg eax");
-
-            // Expressao entre parenteses
-
-        } else if (aceitar("(")) {
-
-            expressao();
-
-            exigir(")");
-
-            // Numero inteiro
-
-        } else if (atual().tipo == TipoToken.NUMERO_INTEIRO) {
-
-            int n;
-
-            try {
-
-                n = Integer.parseInt(atual().valor);
-
-            } catch (NumberFormatException e) {
-
-                throw erro(
-                        "Erro semantico: numero inteiro "
-                                + "fora do intervalo de 32 bits"
-                );
-            }
-
-            pos++;
-
-            emitir("mov eax, " + n);
-
-            // Variavel
-
-        } else if (atual().tipo == TipoToken.IDENTIFICADOR) {
-
-            Variavel v = buscar(nome());
-
-            emitir(
-                    "mov eax, DWORD PTR [rip + "
-                            + v.rotulo + "]"
-            );
-
         } else {
-
-            throw erro(
-                    "Erro sintatico: esperada expressao inteira"
-            );
+            if (a == Tipo.STRING && b == Tipo.STRING) {
+                emit("mov rdi, r10");
+                emit("mov rsi, rax");
+                call("strcmp");
+                emit("cmp eax, 0");
+            } else {
+                emit("cmp r10d, eax");
+            }
+            emit(switch (op) {
+                case "==" -> "sete al";
+                case "!=", "<>" -> "setne al";
+                case "<" -> "setl al";
+                case "<=" -> "setle al";
+                case ">" -> "setg al";
+                default -> "setge al";
+            });
         }
+        emit("movzx eax, al");
     }
 
-    // ==========================================
-    // GERACAO DE LITERAIS DE TEXTO
-    // ==========================================
-
-    private void imprimirTexto(String literal) {
-
+    private String literal(Token t) {
         String n = novo("str_");
-
         StringBuilder s = new StringBuilder();
-
-        for (int i = 1; i < literal.length() - 1; i++) {
-
-            char c = literal.charAt(i);
-
+        for (int i = 1; i < t.valor.length() - 1; i++) {
+            char c = t.valor.charAt(i);
             if (c == '\\') {
-
-                if (++i >= literal.length() - 1) {
-
-                    throw erro(
-                            "Sequencia de escape incompleta"
-                    );
-                }
-
-                c = switch (literal.charAt(i)) {
-
+                c = switch (t.valor.charAt(++i)) {
                     case 'n' -> '\n';
                     case 't' -> '\t';
                     case 'r' -> '\r';
                     case '"' -> '"';
                     case '\\' -> '\\';
-
-                    default -> throw erro(
-                            "Sequencia de escape nao suportada"
-                    );
+                    default -> throw new IllegalArgumentException("Escape nao suportado");
                 };
             }
-
             s.append(c);
         }
-
         dados.append(n).append(": .byte ");
-
-        for (byte b : s.toString().getBytes(
-                StandardCharsets.UTF_8)) {
-
+        for (byte b : s.toString().getBytes(StandardCharsets.UTF_8)) {
             dados.append(b & 255).append(',');
         }
-
         dados.append("0\n");
+        return n;
+    }
 
-        emitir("lea rsi, [rip + " + n + "]");
-        emitir("lea rdi, [rip + fmt_str]");
-        emitir("xor eax, eax");
-        emitir("call printf@PLT");
+    private void imprimir(Tipo t) {
+        switch (t) {
+            case INT -> {
+                emit("mov esi, eax");
+                emit("lea rdi, [rip + fmt_int]");
+                emit("xor eax, eax");
+            }
+            case DOUBLE -> {
+                emit("movq xmm0, rax");
+                emit("lea rdi, [rip + fmt_double]");
+                emit("mov eax, 1");
+            }
+            case STRING -> {
+                emit("mov rsi, rax");
+                emit("lea rdi, [rip + fmt_str]");
+                emit("xor eax, eax");
+            }
+            case BOOLEAN -> {
+                emit("test eax, eax");
+                emit("lea rsi, [rip + falso]");
+                emit("lea rdx, [rip + verdadeiro]");
+                emit("cmovne rsi, rdx");
+                emit("lea rdi, [rip + fmt_str]");
+                emit("xor eax, eax");
+            }
+        }
+        call("printf");
+    }
+
+    private void entradaEscalar(Simbolo s) {
+        emit("xor edi, edi");
+        call("fflush");
+        if (s.tipo == Tipo.STRING) {
+            emit("mov edi, 256");
+            call("malloc");
+            emit("test rax, rax");
+            emit("jz .Lfalha_execucao");
+            gravarEscalar(s);
+            emit("mov rsi, rax");
+            emit("lea rdi, [rip + scan_str]");
+        } else {
+            emit("lea rsi, " + mem(s));
+            emit("lea rdi, [rip + " + (s.tipo == Tipo.DOUBLE ? "scan_double" : "fmt_int") + "]");
+        }
+        emit("xor eax, eax");
+        call("scanf");
+        emit("cmp eax, 1");
+        emit("jne .Lfalha_execucao");
+        if (s.tipo == Tipo.BOOLEAN) {
+            carregarEscalar(s);
+            emit("cmp eax, 1");
+            emit("ja .Lfalha_execucao");
+        }
+    }
+
+    private void entradaElementoIndiceValidado(Simbolo s) {
+        push();
+        emit("xor edi, edi");
+        call("fflush");
+        if (s.tipo == Tipo.STRING) {
+            emit("mov edi, 256");
+            call("malloc");
+            emit("test rax, rax");
+            emit("jz .Lfalha_execucao");
+            pop();
+            emit("movsxd rcx, r10d");
+            emit("lea rdx, [rip + " + s.rotuloAssembly + "]");
+            emit("mov QWORD PTR [rdx + rcx*8], rax");
+            emit("mov rsi, rax");
+            emit("lea rdi, [rip + scan_str]");
+            emit("xor eax, eax");
+            call("scanf");
+            emit("cmp eax, 1");
+            emit("jne .Lfalha_execucao");
+        } else {
+            pop();
+            emit("movsxd rcx, r10d");
+            emit("lea rdx, [rip + " + s.rotuloAssembly + "]");
+            emit("lea rsi, [rdx + rcx*" + s.tipo.tamanhoBytes() + "]");
+            emit("lea rdi, [rip + " + (s.tipo == Tipo.DOUBLE ? "scan_double" : "fmt_int") + "]");
+            if (s.tipo == Tipo.BOOLEAN) {
+                emit("mov rax, rsi");
+                push();
+            }
+            emit("xor eax, eax");
+            call("scanf");
+            emit("cmp eax, 1");
+            emit("jne .Lfalha_execucao");
+            if (s.tipo == Tipo.BOOLEAN) {
+                pop();
+                emit("mov eax, DWORD PTR [r10]");
+                emit("cmp eax, 1");
+                emit("ja .Lfalha_execucao");
+            }
+        }
     }
 }
