@@ -1,26 +1,23 @@
+JAVAC = javac
+JAVA = java
+FLAGS = -encoding UTF-8
 
-JAVAC := javac
-JAVA := java
-SRC := src
-BUILD := build
-MAIN := src.Main
-SOURCES := $(wildcard $(SRC)/*.java)
+.PHONY: all run test test-integracao clean
 
-.PHONY: all compile run clean
+all:
+	mkdir -p build
+	$(JAVAC) $(FLAGS) -d build src/*.java src/ast/*.java testes/*.java
 
-all: compile
+run: all
+	$(JAVA) -cp build src.Main
 
-compile:
-	@mkdir -p $(BUILD)
-	$(JAVAC) -encoding UTF-8 -d $(BUILD) $(SOURCES)
+test: all
+	$(JAVA) -cp build testes.TesteLexico
+	$(JAVA) -cp build testes.TesteCompilador
+	$(JAVA) -cp build testes.TesteIntegracao
 
-run: compile
-	$(JAVA) -cp $(BUILD) $(MAIN) $(ARGS)
+test-integracao: all
+	$(JAVA) -cp build testes.TesteIntegracao
 
 clean:
-	rm -rf $(BUILD)
-
-.PHONY: test
-test: compile
-	$(JAVAC) -encoding UTF-8 -cp $(BUILD) -d $(BUILD) testes/TesteLexico.java
-	$(JAVA) -cp $(BUILD) testes.TesteLexico
+	rm -rf build saida.s programa

@@ -1,7 +1,7 @@
 # Arquivos compilados
 *.class
-out/
 build/
+out/
 target/
 
 # IntelliJ IDEA
@@ -11,3 +11,7 @@ target/
 # Configuracoes locais
 .vscode/
 *.log
+
+# Artefatos padrao de execucao
+/saida.s
+/programa

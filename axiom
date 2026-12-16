@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+AXIOM_HOME="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+
+BUILD_DIR="$AXIOM_HOME/build"
+MAIN_CLASS="$BUILD_DIR/src/Main.class"
+
+PRECISA_COMPILAR=0
+if [ ! -f "$MAIN_CLASS" ]; then
+    PRECISA_COMPILAR=1
+elif [ -n "$(find "$AXIOM_HOME/src" -name '*.java' -newer "$MAIN_CLASS" -print -quit)" ]; then
+    PRECISA_COMPILAR=1
+fi
+
+if [ "$PRECISA_COMPILAR" -eq 1 ]; then
+    mkdir -p "$BUILD_DIR"
+    javac -encoding UTF-8 -d "$BUILD_DIR" "$AXIOM_HOME"/src/*.java "$AXIOM_HOME"/src/ast/*.java
+fi
+
+exec java -cp "$BUILD_DIR" src.Main "$@"
