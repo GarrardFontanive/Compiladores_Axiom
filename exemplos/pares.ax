@@ -1,12 +1,8 @@
-
 // Programa Exemplo em Axiom: verifica pares e impares no intervalo de A e B
 const int DIVISOR = 2;
 int a;
 int b;
-int c;
-double d;
-int[] historico = [0, 0];
-int[2][2] matriz;
+int[] historico = [0, 0]; // [pares, impares]
 
 input(a);
 input(b);
@@ -14,27 +10,28 @@ if (a < b)
 {
     while (a < b)
     {
-        d = a / DIVISOR;
-        if (d != int(d))
+        if (a % DIVISOR != 0)
         {
             print("valor de A e Impar: ", a);
+            historico[1] = historico[1] + 1;
         }
         else
         {
             print("valor de A e Par: ", a);
+            historico[0] = historico[0] + 1;
         }
         a = a + 1;
     } // final do while
+    print("Resumo - Pares: ", historico[0], " | Impares: ", historico[1]);
 } // final do verdadeiro do if
 else
 {
     if (a == b)
     {
-        print("A e Igual a B: ", a, b);
+        print("A e Igual a B: ", a, " e ", b);
     }
     else
     {
-        print("A e Maior que B: ", a, b);
+        print("A e Maior que B: ", a, " e ", b);
     }
 } // final do else e do programa
-

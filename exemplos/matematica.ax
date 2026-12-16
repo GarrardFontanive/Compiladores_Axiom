@@ -1,0 +1,28 @@
+const double PASSO = 0.5;
+
+double[] x = [0.0, 0.5, 1.0, 1.5, 2.0];
+double[5] fx;
+
+for (int i = 0; i < 5; i = i + 1)
+{
+    fx[i] = (x[i] * x[i]) + (2.0 * x[i]) + 1.0;
+}
+
+int idx = 0;
+do
+{
+    print("x = ", x[idx], " | f(x) = ", fx[idx]);
+    idx = idx + 1;
+}
+while (idx < 5);
+
+int pares = 0;
+for (int n = 1; n <= 10; n = n + 1)
+{
+    if (n % 2 == 0 && n <> 0)
+    {
+        pares = pares + 1;
+    }
+}
+
+print("Total de pares entre 1 e 10: ", pares);

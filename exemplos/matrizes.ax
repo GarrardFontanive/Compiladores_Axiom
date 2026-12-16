@@ -1,0 +1,25 @@
+// Programa Exemplo em Axiom: matrizes bidimensionais
+const int[2][2] IDENTIDADE = [
+    [1, 0],
+    [0, 1]
+];
+
+int[2][3] matriz = [
+    [10, 20, 30],
+    [40, 50, 60]
+];
+
+matriz[0][1] = 100;
+
+int soma = 0;
+for (int i = 0; i < 2; i = i + 1)
+{
+    for (int j = 0; j < 3; j = j + 1)
+    {
+        soma = soma + matriz[i][j];
+        print("matriz[", i, "][", j, "] = ", matriz[i][j]);
+    }
+}
+
+print("Soma total: ", soma);
+print("IDENTIDADE[1][1] = ", IDENTIDADE[1][1]);
