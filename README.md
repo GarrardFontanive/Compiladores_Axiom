@@ -1,366 +1,231 @@
+# AXIOM Compiler
 
-# Axiom — Analisador Léxico
+> **From source to machine.**
 
 ![Java](https://img.shields.io/badge/Java-27-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![x86-64](https://img.shields.io/badge/Target-x86--64-0078D4?style=for-the-badge)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+![GCC](https://img.shields.io/badge/GCC-Linker-A42E2B?style=for-the-badge&logo=gnu&logoColor=white)
 ![Git](https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Em%20desenvolvimento-yellow?style=for-the-badge)
 
 ## Sobre o projeto
 
-O projeto Axiom consiste no desenvolvimento de um 
-analisador léxico para uma linguagem de programação, 
-como atividade acadêmica da disciplina de Compiladores 
-do curso de Bacharelado em Ciência da Computação do 
-Instituto Federal Catarinense (IFC).
+O **AXIOM Compiler** (anteriormente chamado *Cascata*) é um compilador funcional implementado em Java para uma linguagem de programação própria (extensão `.ax`), desenvolvido como trabalho acadêmico da disciplina de **Compiladores** do curso de Bacharelado em Ciência da Computação do **Instituto Federal Catarinense (IFC) — Campus Rio do Sul**.
 
-A implementação utiliza conceitos de autômatos finitos 
-para realizar o reconhecimento e a classificação dos 
-lexemas presentes em um código-fonte, identificando 
-tokens válidos e possíveis erros léxicos.
+O projeto evolui o analisador desenvolvido originalmente na disciplina de **Linguagens Formais e Autômatos (LFA)**, cobrindo todas as etapas de compilação: análise léxica baseada em autômatos finitos determinísticos, análise sintática descendente recursiva com construção de Árvore Sintática Abstrata (AST), análise semântica com tabela de símbolos e geração de código Assembly **x86-64** montado e ligado nativamente no Linux via **GCC**.
 
-O projeto representa uma evolução do trabalho 
-desenvolvido anteriormente na disciplina de 
-Linguagens Formais e Autômatos (LFA), ampliando 
-suas funcionalidades para o contexto da construção 
-de compiladores.
+## Objetivos acadêmicos
 
-## Objetivos
-
-- Implementar um analisador léxico em Java.
-- Aplicar conceitos de linguagens regulares e 
-  autômatos finitos.
-- Reconhecer e classificar tokens.
-- Identificar erros léxicos.
-- Implementar mecanismos de recuperação após erros.
-- Construir as tabelas necessárias à análise léxica.
-- Disponibilizar uma interface interativa para testes.
-- Validar o funcionamento por meio de testes automatizados.
+- Aplicar conceitos de linguagens regulares e autômatos finitos determinísticos na análise léxica, com rastreamento real de transições.
+- Formalizar a gramática livre de contexto da linguagem AXIOM (EBNF) e construir uma AST estruturada.
+- Implementar análise semântica com tabela de símbolos, controle de escopos, verificação de tipos e recuperação de erros sem cascata.
+- Gerar código Assembly x86-64 compatível com a System V AMD64 ABI para execução nativa via GCC.
+- Disponibilizar interface CLI e terminal interativo para escrita, inspeção de tabelas e execução de programas `.ax`.
+- Validar comportamento léxico, semântico e de execução nativa por meio de testes automatizados.
 
 ## Fundamentação teórica
 
-A análise léxica representa uma das primeiras etapas 
-do processo de compilação.
-
-Sua responsabilidade consiste em percorrer o 
-código-fonte, agrupando sequências de caracteres 
-em unidades significativas denominadas lexemas.
-
-Cada lexema reconhecido é associado a uma categoria 
-denominada token.
-
-O processo de reconhecimento pode ser representado 
-por autômatos finitos, utilizando estados e transições 
-para determinar se uma determinada cadeia pertence 
-à linguagem reconhecida.
-
 ```mermaid
 flowchart TD
-    A[Codigo-fonte] --> B[Analisador lexico]
-    B --> C[Reconhecimento de lexemas]
-    C --> D{Lexema valido?}
-    D -->|Sim| E[Classificacao do token]
-    D -->|Nao| F[Registro de erro lexico]
-    E --> G[Sequencia de tokens]
-    F --> H[Recuperacao e continuidade]
-    H --> C
+    A["Código-fonte (.ax)"] --> B["Analisador Léxico (AFD)"]
+    B --> C["Tokens + Transições"]
+    C --> D["Analisador Sintático (GLC)"]
+    D --> E["AST"]
+    E --> F["Analisador Semântico + Tabela de Símbolos"]
+    F --> G["AST Validada"]
+    G --> H["Gerador Assembly x86-64"]
+    H --> I["GCC (Montagem e Ligação)"]
+    I --> J["Executável Nativo"]
 ```
 
-## Tecnologias utilizadas
+A relação formal entre os autômatos finitos, gramática em EBNF, análise semântica e geração de código está detalhada em:
+
+- [docs/GRAMATICA.md](docs/GRAMATICA.md)
+- [docs/ARQUITETURA.md](docs/ARQUITETURA.md)
+- [docs/ANALISE_LEXICA.md](docs/ANALISE_LEXICA.md)
+- [docs/ANALISE_SINTATICA.md](docs/ANALISE_SINTATICA.md)
+- [docs/ANALISE_SEMANTICA.md](docs/ANALISE_SEMANTICA.md)
+- [docs/GERACAO_CODIGO.md](docs/GERACAO_CODIGO.md)
+- [docs/TESTES.md](docs/TESTES.md)
+
+## Requisitos e tecnologias
 
 | Tecnologia | Finalidade |
 |---|---|
-| Java 27 | Linguagem de implementação |
-| OpenJDK | Compilação e execução |
-| IntelliJ IDEA | Ambiente de desenvolvimento |
-| GNU Make | Automação da compilação |
-| Git | Controle de versionamento |
-| GitHub | Hospedagem do código-fonte |
-| Arch Linux | Ambiente de desenvolvimento |
+| Java JDK 27 (OpenJDK) | Linguagem de implementação do compilador |
+| GCC | Montagem e ligação do Assembly x86-64 |
+| GNU Make | Automação de compilação e execução dos testes |
+| Linux (x86-64) | Ambiente alvo de execução nativa |
+| IntelliJ IDEA / Bash | Desenvolvimento e execução interativa / CLI |
+| Git e GitHub | Controle de versionamento |
 
 ## Estrutura do projeto
 
 ```text
-Compiladores_Cascata/
-├── src/
-│   ├── AutomatoReconhecedor.java
-│   ├── Main.java
-│   ├── TipoToken.java
-│   └── Token.java
+Axiom-Java/
+├── axiom                       # Script portátil de inicialização (CLI e interativo)
+├── Makefile                    # Alvos all, run, test, test-integracao e clean
+├── README.md
+├── docs/                       # Documentação técnica e gramática EBNF
 ├── exemplos/
-├── testes/
-├── .gitignore
-├── Makefile
-└── README.md
+│   ├── ex.ax                   # Cálculo de média com input() e condicional
+│   ├── matematica.ax           # Referência: constantes, vetores, for, do-while e módulo
+│   ├── pares.ax                # Verificação de paridade no intervalo [a, b)
+│   ├── matrizes.ax             # Matrizes 2D, constantes e laços aninhados
+│   └── erros.ax                # Casos de erros léxicos e recuperação
+├── src/
+│   ├── Main.java               # Ponto de entrada mínimo (CLI ou Terminal Interativo)
+│   ├── Compilador.java         # Orquestração do pipeline e integração com GCC
+│   ├── InterfaceCLI.java       # Interface de linha de comando
+│   ├── TerminalInterativo.java # Terminal interativo (REPL)
+│   ├── AutomatoReconhecedor.java
+│   ├── AnalisadorSintatico.java
+│   ├── AnalisadorSemantico.java
+│   ├── GeradorAssembly.java
+│   ├── TabelaSimbolos.java
+│   ├── Tabelas.java
+│   ├── Diagnostico.java
+│   ├── Tipo.java
+│   ├── TipoToken.java
+│   ├── Token.java
+│   └── ast/
+│       ├── Programa.java
+│       ├── Comando.java
+│       └── Expressao.java
+└── testes/
+    ├── TesteLexico.java
+    ├── TesteCompilador.java
+    └── TesteIntegracao.java
 ```
 
-### Componentes
-
-| Arquivo | Responsabilidade |
-|---|---|
-| AutomatoReconhecedor.java | Reconhecimento e classificação de lexemas |
-| Main.java | Interface interativa do analisador |
-| TipoToken.java | Definição das categorias de tokens |
-| Token.java | Representação dos tokens reconhecidos |
-| Makefile | Automação da compilação e execução |
-
-Os diretórios de exemplos e testes serão utilizados
-nas próximas etapas do desenvolvimento.
-
-## Funcionamento
-
-O analisador percorre o código-fonte caractere por 
-caractere, identificando padrões e classificando 
-as cadeias reconhecidas.
-
-As categorias contempladas incluem:
-
-| Categoria | Exemplos |
-|---|---|
-| Palavra reservada | int, float, if, while |
-| Identificador | valor, contador, numero1 |
-| Número inteiro | 10, 25, 100 |
-| Número real | 1.5, 3.14 |
-| Operador matemático | +, -, *, / |
-| Operador de negação | ! |
-| Operador diferente | <> |
-| Delimitador | (, ), {, }, ; |
-| Literal | "Hello World" |
-| Erro léxico | @, 1nteiro |
-| Fim de arquivo | EOF |
-
-As categorias e os exemplos serão revisados conforme 
-a especificação definitiva da linguagem Axiom.
-
-## Instalação e execução
-
-### Pré-requisitos
-
-- Java JDK 27, ambiente utilizado no desenvolvimento;
-- Git;
-- GNU Make (opcional).
+## Instalação, compilação e execução
 
 ### Clonar o repositório
 
 ```bash
-git clone https://github.com/GarrardFontanive/Compiladores_Cascata.git
-
-cd Compiladores_Cascata
+git clone git@github.com:GarrardFontanive/Compiladores_Axiom.git
+cd Compiladores_Axiom
 ```
 
-### Compilar
+### Compilar e testar via Makefile
 
 ```bash
-make
+make          # Compila classes fonte e testes em build/
+make run      # Inicia o terminal interativo
+make test     # Executa TesteLexico, TesteCompilador e TesteIntegracao
+make clean    # Remove build/, saida.s e programa
 ```
 
-### Executar
+### Script portátil `./axiom`
+
+O script `./axiom` localiza o diretório do projeto automaticamente, recompila as classes Java quando necessário e preserva o diretório de trabalho atual:
 
 ```bash
-make run
+./axiom                               # Inicia o terminal interativo
+./axiom exemplos/matematica.ax        # Valida, compila e executa diretamente
+./axiom --build exemplos/matematica.ax -o meu_binario
+./axiom --asm exemplos/matematica.ax  # Gera saida.s e imprime Assembly
+./axiom --tabelas exemplos/matematica.ax
+./axiom --help
 ```
 
-### Limpar arquivos compilados
+## Terminal interativo
 
-```bash
-make clean
-```
-
-### Executar sem Makefile
-
-```bash
-mkdir -p build
-
-javac -encoding UTF-8 -d build src/*.java
-
-java -cp build Main
-```
-
-## Exemplos de utilização
-
-### Identificador válido
-
-Entrada:
-
-```java
-int inteiro = 10;
-```
-
-Saída:
+Executando `make run`, `./axiom` ou `java -cp build src.Main` pelo IntelliJ IDEA:
 
 ```text
-Token: PALAVRA_RESERVADA    | Valor: int
-Token: IDENTIFICADOR        | Valor: inteiro
-Token: OPERADOR_MATEMATICO  | Valor: =
-Token: NUMERO_INTEIRO       | Valor: 10
-Token: DELIMITADOR          | Valor: ;
-Token: FIM_ARQUIVO          | Valor: EOF
+========================================
+             AXIOM COMPILER
+          From source to machine.
+========================================
+
+Digite :ajuda para consultar os comandos.
+
+axiom >
 ```
 
-### Identificador malformado
+Comandos disponíveis:
 
-Entrada:
-
-```java
-int 1nteiro = 10;
-```
-
-Saída esperada após a correção:
-
-```text
-Token: PALAVRA_RESERVADA    | Valor: int
-Token: ERRO                 | Valor: Identificador malformado: 1nteiro
-Token: OPERADOR_MATEMATICO  | Valor: =
-Token: NUMERO_INTEIRO       | Valor: 10
-Token: DELIMITADOR          | Valor: ;
-Token: FIM_ARQUIVO          | Valor: EOF
-```
-
-O analisador deverá identificar o erro e continuar 
-processando os caracteres restantes.
-
-## Autômato de reconhecimento de identificadores
-
-Um identificador deve iniciar com uma letra ou 
-sublinhado, podendo ser seguido por letras, 
-dígitos ou sublinhados, conforme as regras 
-adotadas nesta etapa da implementação.
-
-Expressão regular:
-
-```regex
-[A-Za-z_][A-Za-z0-9_]*
-```
-
-Representação simplificada do autômato:
-
-```mermaid
-stateDiagram-v2
-    direction LR
-
-    [*] --> q0
-    q0 --> q1: Letra ou _
-    q0 --> qErro: Digito
-    q1 --> q1: Letra, digito ou _
-    q1 --> [*]
-```
-
-O estado q1 representa a aceitação de um identificador.
-
-O estado qErro representa a rejeição de uma cadeia 
-como identificador.
-
-A representação considera o reconhecimento de 
-identificadores isoladamente, não o reconhecimento 
-simultâneo de todas as categorias de tokens.
-
-## Casos de teste
-
-| Entrada | Resultado esperado |
+| Comando | Ação |
 |---|---|
-| inteiro | Identificador válido |
-| inteiro1 | Identificador válido |
-| _contador | Identificador válido |
-| 1nteiro | Identificador malformado |
-| 12sobre10 | Identificador malformado |
-| 1_inteiro | Identificador malformado |
-| 123 | Número inteiro |
-| 3.14 | Número real |
-| 1.2abc | Número malformado |
-| @ | Caractere inválido |
+| `<linhas> + :fim` | Digita código diretamente e executa análise e diagnóstico |
+| `:bloco` | Lê múltiplas linhas até `:fim` e exibe análise e tabelas |
+| `:arquivo <caminho>` | Carrega e analisa um arquivo `.ax` |
+| `:codigo` | Exibe o código atualmente armazenado no buffer |
+| `:analisar` | Reexecuta a análise do código atual |
+| `:tokens` | Lista todos os tokens reconhecidos |
+| `:automato` | Exibe o rastreamento de transições do AFD |
+| `:tabelas` | Exibe Tabela de Símbolos, Tabela Léxica e Tabela de Códigos |
+| `:simbolos` | Exibe apenas a Tabela de Símbolos |
+| `:blocos` | Exibe apenas a Tabela de Códigos/Blocos |
+| `:asm` | Gera `saida.s` e imprime o Assembly x86-64 |
+| `:compilar` | Gera o executável nativo `programa` via GCC |
+| `:executar` | Compila e executa o programa (compartilhando stdin/stdout) |
+| `:limpar` | Limpa o buffer e o estado de análise |
+| `:ajuda` | Exibe a lista completa de comandos |
+| `:sair` / `sair` | Encerra o terminal interativo |
 
-## Etapas de desenvolvimento
+## Visão geral da linguagem AXIOM
 
-### Infraestrutura
+### Tipos, constantes e conversões
 
-- [x] Criação do repositório independente.
-- [x] Configuração do versionamento Git.
-- [x] Organização dos arquivos-fonte.
-- [x] Configuração do ambiente Java.
-- [x] Implementação do Makefile.
-- [x] Implementação da interface interativa.
+- **Tipos primitivos:** `int`, `double`, `String`, `boolean`.
+- **Constantes:** `const int MAX = 100;`, `const double PI = 3.141592;` (imutáveis, inclusive em vetores e matrizes constantes).
+- **Conversões:** conversão implícita `int` → `double` em atribuições, expressões mistas e comparações; conversões explícitas `int(expr)` (truncamento) e `double(expr)`.
+- **Divisão inteira vs. real:** `5 / 2` resulta em `2` (mesmo quando atribuído a `double`, produzindo `2.0`); para divisão real utiliza-se `double(a) / b` ou literal real (`2.0`).
 
-### Analisador léxico
+### Operadores e precedência
 
-- [x] Reconhecimento básico de palavras reservadas.
-- [x] Reconhecimento básico de identificadores.
-- [x] Reconhecimento de números inteiros.
-- [x] Reconhecimento de números reais.
-- [x] Validação de identificadores malformados.
-- [ ] Validação de números malformados.
-- [ ] Revisão dos operadores compostos.
-- [ ] Revisão dos delimitadores.
-- [ ] Reconhecimento de comentários.
-- [ ] Adequação à gramática da linguagem Axiom.
-- [ ] Identificação de linha e coluna.
-- [ ] Padronização dos erros léxicos.
+- **Aritméticos:** `+`, `-`, `*`, `/`, `%` (`%` exige operandos `int`; `/` e `%` verificam divisão por zero em tempo de execução para `int` e `double`).
+- **Relacionais:** `<`, `<=`, `>`, `>=`, `==`, `!=`, `<>` (`==`, `!=` e `<>` também aceitam `String` e `boolean`).
+- **Lógicos:** `&&`, `||` (com avaliação em curto-circuito) e `!`.
+- **Unários:** `-`, `!`.
 
-### Tabelas
+### Entrada, saída e controle de fluxo
 
-- [ ] Tabela de símbolos.
-- [ ] Tabela de códigos.
-- [ ] Tabela léxica.
+- **E/S:** `input(variavel);` (escalar, `vetor[i]` ou `matriz[i][j]`) e `print(expr1, expr2, ...);`.
+- **Condicional:** `if (cond) { ... } else { ... }`.
+- **Repetições:** `while (cond) { ... }`, `do { ... } while (cond);` e `for (init; cond; passo) { ... }` (com escopo próprio para a variável declarada no cabeçalho).
 
-### Validação e documentação
+### Vetores e matrizes bidimensionais
 
-- [ ] Leitura de arquivos de código-fonte.
-- [ ] Rastreamento das transições dos autômatos.
-- [ ] Implementação de testes automatizados.
-- [ ] Desenvolvimento de programas de exemplo.
-- [ ] Validação dos requisitos acadêmicos.
-- [ ] Documentação final.
+- **Vetores 1D:** `int[5] numeros;`, `double[] valores = [1.5, 2.5, 4.0];`.
+- **Matrizes 2D (row-major):** `int[2][3] m;`, `double[][] m = [[1.5, 2.0], [3.0, 4.5]];`.
+- **Verificações:** dimensões positivas, rejeição de matrizes irregulares, índices obrigatoriamente `int` e verificação independente dos limites em tempo de execução (`0 <= linha < linhas` e `0 <= coluna < colunas`).
+
+## Diagnósticos e tabelas
+
+- Diagnósticos categorizados (`[ERRO LÉXICO]`, `[ERRO SINTÁTICO]`, `[ERRO SEMÂNTICO]`, `[ERRO DE GERAÇÃO DE CÓDIGO]`, `[ERRO DE MONTAGEM/LIGAÇÃO]`) com linha, coluna, trecho de código, marcador `^` sobre o lexema e sugestão quando aplicável.
+- Recuperação de múltiplos erros sem geração de executável inválido.
+- Tabelas acadêmicas sincronizadas com a análise semântica (`Tabelas` + `TabelaSimbolos`).
+
+## Limitações conhecidas
+
+- A linguagem suporta um bloco principal implícito (`AutoMain`), sem definição de sub-rotinas/funções declaradas pelo usuário.
+- Estruturas indexadas suportam até duas dimensões (vetores 1D e matrizes 2D).
+- A leitura de `String` via `input()` utiliza `scanf("%255s")` com buffer de 256 bytes, lendo uma palavra delimitada por espaços e limitada a 255 caracteres.
+- O compilador é direcionado à arquitetura Linux x86-64 com GCC instalado.
 
 ## Convenção de commits
 
-O projeto utiliza o padrão Conventional Commits 
-para organizar o histórico de desenvolvimento.
-
-| Prefixo | Descrição |
-|---|---|
-| feat | Implementação de funcionalidades |
-| fix | Correção de erros |
-| refactor | Reestruturação do código |
-| test | Implementação de testes |
-| docs | Alterações na documentação |
-| chore | Configuração e manutenção |
-| build | Alterações no processo de compilação |
-
-Cada commit representa uma etapa identificável 
-do desenvolvimento do projeto.
+O projeto utiliza o padrão **Conventional Commits** em português (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `build:`, `chore:`).
 
 ## Projeto de origem
 
-Este projeto utiliza como base os conceitos e a 
-implementação desenvolvidos anteriormente na 
-disciplina de Linguagens Formais e Autômatos.
-
-Repositório original:
-
-[LFA — Autômato Finito](https://github.com/GarrardFontanive/LFA_AutomatoFinito/tree/master)
-
-Os dois projetos possuem repositórios independentes, 
-preservando o histórico acadêmico de cada disciplina.
+Baseado nos estudos iniciais desenvolvidos na disciplina de Linguagens Formais e Autômatos:
+[LFA — Autômato Finito](https://github.com/GarrardFontanive/LFA_AutomatoFinito/tree/master).
 
 ## Referências
 
-- AHO, Alfred V. et al. Compiladores: princípios, 
-  técnicas e ferramentas. 2. ed. Pearson.
-- HOPCROFT, John E.; MOTWANI, Rajeev; ULLMAN, 
-  Jeffrey D. Introdução à teoria de autômatos, 
-  linguagens e computação.
+- AHO, Alfred V. et al. *Compiladores: princípios, técnicas e ferramentas*. 2. ed. Pearson.
+- HOPCROFT, John E.; MOTWANI, Rajeev; ULLMAN, Jeffrey D. *Introdução à teoria de autômatos, linguagens e computação*.
 - [Documentação oficial do Java](https://docs.oracle.com/en/java/)
 - [Conventional Commits](https://www.conventionalcommits.org/pt-br/)
 
 ## Autor
 
-**Carlos Fontanive**
-
-Bacharelado em Ciência da Computação  
-Instituto Federal Catarinense — Campus Rio do Sul  
-Disciplina de Compiladores — 2026/2
+**Carlos Fontanive**  
+Bacharelado em Ciência da Computação — Instituto Federal Catarinense (IFC), Campus Rio do Sul  
+Disciplina de Compiladores — 2026/2  
 
 [![GitHub](https://img.shields.io/badge/GitHub-GarrardFontanive-181717?style=for-the-badge&logo=github)](https://github.com/GarrardFontanive)
-
----
-
-Projeto desenvolvido para fins acadêmicos.
