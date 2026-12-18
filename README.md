@@ -1,6 +1,16 @@
-# AXIOM Compiler
+<p align="center">
+  <img src="axiom_logo.png" alt="Logo do AXIOM Compiler" width="220">
+</p>
 
-> **From source to machine.**
+<h1 align="center">AXIOM Compiler</h1>
+
+<p align="center"><em>From source to machine.</em></p>
+
+<p align="center">
+  <a href="https://github.com/GarrardFontanive/Compiladores_Axiom">
+    <img src="https://img.shields.io/badge/Projeto-AXIOM-00E5FF?style=for-the-badge" alt="Projeto AXIOM">
+  </a>
+</p>
 
 ![Java](https://img.shields.io/badge/Java-27-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
 ![x86-64](https://img.shields.io/badge/Target-x86--64-0078D4?style=for-the-badge)
@@ -66,6 +76,7 @@ Axiom-Java/
 ├── axiom                       # Script portátil de inicialização (CLI e interativo)
 ├── Makefile                    # Alvos all, run, test, test-integracao e clean
 ├── README.md
+├── axiom_logo.png              # Identidade visual do AXIOM (fundo transparente)
 ├── docs/                       # Documentação técnica e gramática EBNF
 ├── exemplos/
 │   ├── ex.ax                   # Cálculo de média com input() e condicional
